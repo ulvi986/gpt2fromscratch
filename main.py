@@ -353,6 +353,10 @@ for i in range(n_layer):
 # biz gerek bu forward funksiyasinin icine qoymayaq butun bloklarin yaradilmasini
 # bizde birdefe yaranir ve forward ile sadece onlarin icinde dovr etmek prinsipi ile isleyeceyik
 
+# initialization for final layer n
+finalLayerGamma = nn.Parameter(torch.ones(n_embd)) # scale etmek ucundur
+finalLayerBeta = nn.Parameter(torch.zeros(n_embd)) #shift etmek ucundur
+
 # forward function
 def forward(tokens):
 
@@ -363,8 +367,20 @@ def forward(tokens):
     x = dropout(x)
     for i in range(n_layer): # burda ise bizim ucun artiq transformer arxitekturasinda islemeler baslayit
         x = transformer_block(x, blocks[i])
+    finalLayerNorm = layerNorm(
+            sequence_length=x.size(0),
+            embedding_size=n_embd,
+            gamma=finalLayerGamma,
+            x=x,
+            beta=finalLayerBeta,
+            epslon=3e-4
+    )
+    x = finalLayerNorm # burda bu funksiya kimi bize qaytarmir, avtomatik olaraq bir deyer qaytardigi ucun bele yazmaliyiq
+    
     return x # x deyiseninin qiymetini almaq
+    
 
+    
 # mentiq eslinde cox sadedir
 # tokenler oz yerlerini alir, transformer blokunun icine girib training olunur, sonra ise ehtimallari en yuksek olanlar
 # secilirler
@@ -373,21 +389,6 @@ def forward(tokens):
     
 
 
-# Final LayerNorm
-
-
-finalLayerGamma = nn.Parameter(torch.ones(n_embd)) # scale etmek ucundur
-finalLayerBeta = nn.Parameter(torch.zeros(n_embd)) #shift etmek ucundur
-finalLayerNorm = layerNorm(
-    sequence_length=x.size(0),
-    embedding_size=n_embd,
-    gamma=finalLayerGamma,
-    x=x,
-    beta=finalLayerBeta,
-    epslon=3e-4
-)
-
-    
 
     
 
