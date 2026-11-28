@@ -121,20 +121,6 @@ def create_linear(input_size, output_size):
 
 
 
-# esas linear funksiyalarin yaradilmasi
-def create_block(C):
-
-    block = {
-        "Wqkv": create_linear(C, 3*C), 
-        "Wo": create_linear(C, C),
-        "W1": create_linear(C, 4*C),
-        "W2": create_linear(4*C, C),
-        "ln1": nn.LayerNorm(C),
-        "ln2": nn.LayerNorm(C)
-    }
-
-    return block
-
 # head_size ile n_head multiply olacaq ve olculeri 16 olacaq
 # n_head cox olmasinin sebebi ise cumle icinde muxtelif elaqeleri oyrenmesi ile baglidir
 # Sual ise niye embedding_size, head_size olmasi ile baglidir
@@ -243,6 +229,7 @@ nn.init.normal_(Wo.weight, mean = 0.0, std = 0.02)
 # beta ise biz daha cox eded oxu uzerinde menfi veya musbet olan hisselerde ehreketimize baxiriq
 
 
+# region LayerNorm
 def layerNorm(sequence_length, embedding_size, gamma,x, beta, epslon = 3e-4):
     T = sequence_length
     C = embedding_size
@@ -256,6 +243,8 @@ def layerNorm(sequence_length, embedding_size, gamma,x, beta, epslon = 3e-4):
 
 gamma = nn.Parameter(torch.ones(n_embd)) # scale etmek ucundur
 beta = nn.Parameter(torch.zeros(n_embd)) #shift etmek ucundur
+
+# endregion
 
 # epslon sadece bu asagidaki hisse menfi falan olmasin deye, stabilliyi qoruyur o qeder
 
@@ -310,9 +299,27 @@ nn.init.normal_(W2.weight, mean=0.0, std=0.02)
 # Burda bele deyek evvelce funksiyalari qururuq, ondan sonra ise onlari block kimi edirik 
 
 
+# Burda demeli ln1 olan hisse var ha onlar layernormu ifade edir bizim ucun
+
+# esas linear funksiyalarin yaradilmasi
+def create_block(C):
+
+    block = {
+        "Wqkv": create_linear(C, 3*C), 
+        "Wo": create_linear(C, C),
+        "W1": create_linear(C, 4*C),
+        "W2": create_linear(4*C, C),
+        "ln1": nn.LayerNorm(C),
+        "ln2": nn.LayerNorm(C)
+    }
+
+    return block
+
 def transformer_block(x, block):
 
     T, C = x.size()
+
+
 
     x = x + MultiHeadAttention(
         C,
@@ -322,6 +329,7 @@ def transformer_block(x, block):
         block["Wo"],
         n_head
     )
+
 
     x = x + MLP(
         T,
@@ -337,21 +345,49 @@ def transformer_block(x, block):
 
 # eslinde x artiq token halini almis halidir
  
-blocks = []
+blocks = [] # blocks hazir
 for i in range(n_layer):
     blocks.append(create_block(n_embd))
 
-for i in range(n_layer): # her bir blockun uzerine bir veifesi vardir 
-    x = transformer_block(x, blocks[i])
 
-
+# biz gerek bu forward funksiyasinin icine qoymayaq butun bloklarin yaradilmasini
+# bizde birdefe yaranir ve forward ile sadece onlarin icinde dovr etmek prinsipi ile isleyeceyik
 
 # forward function
 def forward(tokens):
-    sequence_lenght = tokens.size()
-    tokenEmbedding = tokenEmbedding(tokens)
-    positionalEmbedding = positionalEmbedding(sequence_lenght)
-    x = tokenEmbedding + positionalEmbedding # Token Embedding side okay
+
+    sequence_lenght = tokens.size(0) # tokensleri almaq ucun 
+    tok_emb = tokenEmbedding(tokens) 
+    pos_emb = positionalEmbedding(torch.arange(sequence_lenght)) # biz burda idleri  vermeliyik ona gore bele yazmaliyiq
+    x = tok_emb + pos_emb # Token Embedding side okay
     x = dropout(x)
+    for i in range(n_layer): # burda ise bizim ucun artiq transformer arxitekturasinda islemeler baslayit
+        x = transformer_block(x, blocks[i])
+    return x # x deyiseninin qiymetini almaq
+
+# mentiq eslinde cox sadedir
+# tokenler oz yerlerini alir, transformer blokunun icine girib training olunur, sonra ise ehtimallari en yuksek olanlar
+# secilirler
+    
+    
+    
+
+
+# Final LayerNorm
+
+
+finalLayerGamma = nn.Parameter(torch.ones(n_embd)) # scale etmek ucundur
+finalLayerBeta = nn.Parameter(torch.zeros(n_embd)) #shift etmek ucundur
+finalLayerNorm = layerNorm(
+    sequence_length=x.size(0),
+    embedding_size=n_embd,
+    gamma=finalLayerGamma,
+    x=x,
+    beta=finalLayerBeta,
+    epslon=3e-4
+)
+
+    
+
     
 
