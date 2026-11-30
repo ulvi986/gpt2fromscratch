@@ -20,6 +20,8 @@ args = parser.parse_args()
 with open(args.config, 'r') as f:
     d = json.loads(f)
 
+
+# Bunlarin hamisi birbasa bize jsondan gelir
 # Model hyperparameters
 vocab_size = d.get("vocab_size", 1024)
 block_size = d["block_size"]
@@ -54,6 +56,15 @@ after x + MLP(LN2(x))
 
 dataset = open('dataset.txt', 'r').read()
 #print(f"Dataset length: {len(dataset)} characters")
+
+
+# Train and validation data split
+n = len(dataset)
+
+training = dataset[:int(0.9 * n)]
+validation = dataset[int(0.9 * n):]
+
+
 
 #region  Byte Pair Encoding Side
 
