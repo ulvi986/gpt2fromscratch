@@ -26,9 +26,113 @@ after x + MLP(LN2(x))
 
 """
 
+dataset = open('dataset.txt', 'r').read()
+#print(f"Dataset length: {len(dataset)} characters")
+
+#region  Byte Pair Encoding Side
+
+# Convert to unicode version 
+unicode_version = dataset.encode('utf-8')
+list1 = list(unicode_version)
+
+# function of bpe
+def bpe(list1):
+    pairs = {}
+    for i,j in zip(list1[:-1], list1[1:]):
+        pair = (i,j)
+        if pair in pairs:
+            pairs[pair] += 1
+        else:
+            pairs[pair] = 1
+    return pairs
+
+pairs = bpe(list1)
+list_merging = pairs
+sorted_pairs = sorted(
+    pairs.items(),
+    key=lambda item: item[1],
+    reverse=True
+)
+
+#print(sorted_pairs) # biz bunun uzerinden gedeceyik, en cox tekrarlanlari goturecek
+# id-ler 0 dan basladigi ucun bize 1024 e qeder getmeyimiz lazimdir
+def merging(list1, new_ids, vocab_size):
+    merges = {}
+
+    while new_ids < vocab_size:
+        pairs = bpe(list1)
+
+        if not pairs:
+            break
+
+        sorted_pairs = sorted(
+            pairs.items(),
+            key=lambda item: item[1],
+            reverse=True
+        )
+
+        pair = sorted_pairs[0][0]
+        merges[pair] = new_ids
+
+        new_list = []
+        i = 0
+
+        while i < len(list1):
+            if (
+                i + 1 < len(list1)
+                and (list1[i], list1[i + 1]) == pair
+            ):
+                new_list.append(new_ids)
+                i += 2
+            else:
+                new_list.append(list1[i])
+                i += 1
+
+        list1 = new_list
+        new_ids += 1
+
+    return list1, merges
+
+
+vocab_size = 1024
+encoded_list, merges = merging(list1, 256, vocab_size)
+#print(encoded_list) # get the encoded version
+
+def decode(encoded_version, merges):
+    list1 = list(encoded_version) # encoded versionu list1 e assign edirik
+    reverse_merges = {
+        new_id: pair # 256 -> x1,x2 formatindadir
+        for pair, new_id in merges.items() # onlari buradan gotururuk
+    }
+
+    while any(token in reverse_merges for token in list1): # list1 den her tokeni aldigca reverse_mergesden apaririq
+        new_list = [] # new_list gotururuk sonda istifade edeceyik deye
+
+        # ele tokenler varki onlar merge olunmuyub, onlari adi sekilde, pair olanlarin ise kokunu tapiriq ve bitdi
+        for token in list1:
+            if token in reverse_merges:
+                pair = reverse_merges[token]
+                new_list.extend(pair)
+            else:
+                new_list.append(token)
+
+        list1 = new_list
+
+    return bytes(list1).decode("utf-8") # utf-8 dende arxaya qaytarir
+decoded_version = decode(encoded_list, merges)
+#print(decoded_version)
+
+#endregion
 
 # token embedding trainable parameterse aiddir
 # dataset text -> encoding by bpe algorithm -> token embedding
+
+# Get the tokens
+# encoded list uje id seklinde bize catmis versiyadir
+tokens = torch.tensor(encoded_list, dtype = torch.long)
+x = tokens[:block_size]
+sequence_length = x.size(0)
+
 
 
 # region Token Embedding
@@ -80,7 +184,7 @@ positionalEmbedding = positionalEmbedding(block_size, n_embd)
 # burda pos_emb ve tok_emb teyin elemek lazimdir bax bel, cunki embedding yarandi bes icine ne verirsen
 # onuda bilmelisen
 pos_emb = positionalEmbedding(torch.arange(sequence_length))
-tok_emb = tokenEmbedding(tokens)
+tok_emb = tokenEmbedding(x)
 x = tok_emb + pos_emb
 x = dropout(x)
 
@@ -164,7 +268,7 @@ def SelfAttention(sequence_length, embedding_size,x):
     # uje q,k,v nin olcusu bizde alinir sequence length * head_size olur
     scores = ( (q @ k.T) / math.sqrt(k.size(1)))
     attention = apply_causal_mask(scores)
-    attention = nn.softmax(attention,dim = -1) # dimensionaltiy rowlar uzerinde aparilmasini isteyirik
+    attention = F.softmax(attention,dim = -1) # dimensionaltiy rowlar uzerinde aparilmasini isteyirik
     # her bir rowun normalizasiyasi ele olsun ki cemleri 1 e beraber olsun 
 
     attention = attention @ v
@@ -200,7 +304,7 @@ def MultiHeadAttention(embedding_size, sequence_length,Wqkv,x, Wo,n_head = 4):
         k = k_heads[i]
         scores = ( (q @ k.T) / math.sqrt(k.size(1)))
         attention = apply_causal_mask(scores)
-        attention = softmax(attention, dim = -1)
+        attention = F.softmax(attention, dim = -1)
         attention = dropout(attention)
         attention = attention @ v
         heads.append(attention)
@@ -360,9 +464,9 @@ finalLayerBeta = nn.Parameter(torch.zeros(n_embd)) #shift etmek ucundur
 # forward function
 def forward(tokens):
 
-    sequence_lenght = tokens.size(0) # tokensleri almaq ucun 
+    sequence_length = tokens.size(0)
     tok_emb = tokenEmbedding(tokens) 
-    pos_emb = positionalEmbedding(torch.arange(sequence_lenght)) # biz burda idleri  vermeliyik ona gore bele yazmaliyiq
+    pos_emb = positionalEmbedding(torch.arange(sequence_length)) # biz burda idleri  vermeliyik ona gore bele yazmaliyiq
     x = tok_emb + pos_emb # Token Embedding side okay
     x = dropout(x)
     for i in range(n_layer): # burda ise bizim ucun artiq transformer arxitekturasinda islemeler baslayit
@@ -386,9 +490,37 @@ def forward(tokens):
 # secilirler
     
     
-    
+# Language Model Head lazimdir artiq
+# forward-dan aldigimiz x tensorununun shapeni vocaba uygun sekilde cevireceyik
+result = forward(tokens[:block_size]) # burda yeni hamisini cagirma demek isteyir
+
+logits = result @ tokenEmbedding.weight.T  # burda result transformerden cixmis tokenler
+# o biri ise bizim matriximizdir
+# yeni bir novu biz artiq oyretmisik bele deyek 
+
+print(logits)
 
 
+# Cross Entropy Loss
+# Biz axirda logitsleri hesablayiriq ve hemin logitslerden artiq softmax tetbiq ederek ehtimallari secirik
+# Softmax tetbiq olanda model bizde sehv sozleride sece biler
+# Amma zaten biz x, y yeni input -> target mentiqi ile verdiyimiz ucun
+# Model axirda duzgun versiyasini oyrenmeye tesviq olunur
 
-    
+
+def CrossEntropy(tokens):
+    X = tokens[:block_size] # input
+    y = tokens[1:block_size+1] # target
+
+    forward_function_result = forward(X) # biz X uzerinden training edirik 
+    forward_function_result = F.softmax(forward_function_result, dim = -1) # row-lar uzerinden getmek
+    selected_probs = []
+    for i in y:
+        probability = forward_function_result[i, y[i]]
+        selected_probs.append(probability)
+    selected_probs = torch.stack(selected_probs)
+    loss = -torch.log(selected_probs)
+    loss = loss.mean()
+
+    return loss
 
