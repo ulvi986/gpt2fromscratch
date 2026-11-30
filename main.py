@@ -513,9 +513,10 @@ def CrossEntropy(tokens):
     y = tokens[1:block_size+1] # target
 
     forward_function_result = forward(X) # biz X uzerinden training edirik 
-    forward_function_result = F.softmax(forward_function_result, dim = -1) # row-lar uzerinden getmek
+    logits = forward_function_result * tokenEmbedding.weight.T # biz logitsler uzerinden apaririq ehtimallari
+    forward_function_result = F.softmax(logits, dim = -1) # row-lar uzerinden getmek
     selected_probs = []
-    for i in y:
+    for i in range(len(y)):
         probability = forward_function_result[i, y[i]]
         selected_probs.append(probability)
     selected_probs = torch.stack(selected_probs)
@@ -524,3 +525,8 @@ def CrossEntropy(tokens):
 
     return loss
 
+crossEntropyLoss = CrossEntropy(tokens)
+print(crossEntropyLoss)
+
+# eger model training olunmayibsa initialization halinda biz 1 / vocab_size olmasini gozleyirik
+# log ile amma
