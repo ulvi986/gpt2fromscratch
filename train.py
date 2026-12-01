@@ -5,6 +5,7 @@ import math
 import torch.nn.functional as F
 import argparse
 import json
+import os # checking cache mechanism
 
 # argument parserinde meqsedi ele budur
 # biz gotururuk terminaldan yaziriq ve terminaldan biz deyirik meselen config folderinde filan fayl seklinde olsun
@@ -69,8 +70,14 @@ validation = dataset[int(0.9 * n):]
 #region  Byte Pair Encoding Side
 
 # Convert to unicode version 
-unicode_version = dataset.encode('utf-8')
-list1 = list(unicode_version)
+
+training_dataset = training.encode('utf-8')
+list_training_dataset = list(training_dataset)
+
+
+validation_dataset = validation.encode('utf-8')
+list_validation_dataset = list(validation_dataset)
+
 
 # function of bpe
 def bpe(list1):
@@ -83,7 +90,7 @@ def bpe(list1):
             pairs[pair] = 1
     return pairs
 
-pairs = bpe(list1)
+pairs = bpe(list_training_dataset)
 list_merging = pairs
 sorted_pairs = sorted(
     pairs.items(),
@@ -93,6 +100,15 @@ sorted_pairs = sorted(
 
 #print(sorted_pairs) # biz bunun uzerinden gedeceyik, en cox tekrarlanlari goturecek
 # id-ler 0 dan basladigi ucun bize 1024 e qeder getmeyimiz lazimdir
+# Mende problem bilirsen nedir merging function ile encode function bir birine icine giribdir
+# ona gore problem var
+# biz trainingi edende mecbur oluruq ki digerinide bunun uzerinden etmeye mecbur qaliram
+# buna gore calisib ayirmaq lazimdir
+# sorry problem tapildi
+# bizde merging terefde problem yox imis
+# o zaten oz isini gorurmus bir novu qaydalari oyrenirmis
+# digeri ise yeni encode side ise ondan gelen qaydalari ozune apply edirmis
+# fix! 
 def merging(list1, new_ids, vocab_size):
     merges = {}
 
@@ -131,9 +147,36 @@ def merging(list1, new_ids, vocab_size):
     return list1, merges
 
 
-vocab_size = 1024
-encoded_list, merges = merging(list1, 256, vocab_size)
 #print(encoded_list) # get the encoded version
+
+def encode(list1, merges):
+
+    for pair, new_id in merges.items():
+
+        new_list = []
+        i = 0
+
+        while i < len(list1):
+
+            if (
+                i + 1 < len(list1)
+                and (list1[i], list1[i + 1]) == pair
+            ):
+                new_list.append(new_id)
+                i += 2
+            else:
+                new_list.append(list1[i])
+                i += 1
+
+        list1 = new_list
+
+    return list1
+
+encoded_training_list, merges = merging(list_training_dataset, 256, vocab_size)
+
+# Validation ucun elave merge sistemi lazim deyil
+encoded_validation_list = encode(list_validation_dataset, merges)
+
 
 def decode(encoded_version, merges):
     list1 = list(encoded_version) # encoded versionu list1 e assign edirik
@@ -156,7 +199,24 @@ def decode(encoded_version, merges):
         list1 = new_list
 
     return bytes(list1).decode("utf-8") # utf-8 dende arxaya qaytarir
-decoded_version = decode(encoded_list, merges)
+
+
+training_decoded_version = decode(encoded_training_list, merges)
+validation_decoded_version = decode(encoded_validation_list, merges)
+
+
+# Bu alinan neticeleri save etmek ucundur
+# Amma indi bize lazimdir ki onlari load da ede bilek
+
+
+if os.path.exists('train_ids.pth') and os.path.exists('val_ids.pth') and os.path.exists('merges.pth'):
+    train_ids = torch.load('train_ids.pth')
+    val_ids = torch.load('val_ids.pth')
+    merges = torch.load('merges.pth')
+else:
+    torch.save( torch.tensor(training_decoded_version, dtype = torch.long) , 'train_ids.pth')
+    torch.save( torch.tensor(validation_decoded_version, dtype = torch.long) , 'val_ids.pth')
+    torch.save(merges, 'merges.pth')
 #print(decoded_version)
 
 #endregion
