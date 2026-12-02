@@ -19,7 +19,7 @@ args = parser.parse_args()
 
 
 with open(args.config, 'r') as f:
-    d = json.loads(f)
+    d = json.load(f) 
 
 
 # Bunlarin hamisi birbasa bize jsondan gelir
@@ -38,11 +38,16 @@ max_steps = d["max_steps"]
 max_lr = d["max_lr"]
 warmup_steps = 137
 eval_interval = d["eval_interval"]
-seed = d["seed"]
+seed = d["seed"] # seed information for same reproducibility
 ablation = d["ablation"]
 
 # Device
 device = "cuda" if torch.cuda.is_available() else "cpu"
+
+
+# Seed 
+torch.manual_seed(seed)
+
 
 # Token embedding and Positional embedding
 """
@@ -69,154 +74,157 @@ validation = dataset[int(0.9 * n):]
 
 #region  Byte Pair Encoding Side
 
+
 # Convert to unicode version 
-
-training_dataset = training.encode('utf-8')
-list_training_dataset = list(training_dataset)
-
-
-validation_dataset = validation.encode('utf-8')
-list_validation_dataset = list(validation_dataset)
-
-
-# function of bpe
-def bpe(list1):
-    pairs = {}
-    for i,j in zip(list1[:-1], list1[1:]):
-        pair = (i,j)
-        if pair in pairs:
-            pairs[pair] += 1
-        else:
-            pairs[pair] = 1
-    return pairs
-
-pairs = bpe(list_training_dataset)
-list_merging = pairs
-sorted_pairs = sorted(
-    pairs.items(),
-    key=lambda item: item[1],
-    reverse=True
-)
-
-#print(sorted_pairs) # biz bunun uzerinden gedeceyik, en cox tekrarlanlari goturecek
-# id-ler 0 dan basladigi ucun bize 1024 e qeder getmeyimiz lazimdir
-# Mende problem bilirsen nedir merging function ile encode function bir birine icine giribdir
-# ona gore problem var
-# biz trainingi edende mecbur oluruq ki digerinide bunun uzerinden etmeye mecbur qaliram
-# buna gore calisib ayirmaq lazimdir
-# sorry problem tapildi
-# bizde merging terefde problem yox imis
-# o zaten oz isini gorurmus bir novu qaydalari oyrenirmis
-# digeri ise yeni encode side ise ondan gelen qaydalari ozune apply edirmis
-# fix! 
-def merging(list1, new_ids, vocab_size):
-    merges = {}
-
-    while new_ids < vocab_size:
-        pairs = bpe(list1)
-
-        if not pairs:
-            break
-
-        sorted_pairs = sorted(
-            pairs.items(),
-            key=lambda item: item[1],
-            reverse=True
-        )
-
-        pair = sorted_pairs[0][0]
-        merges[pair] = new_ids
-
-        new_list = []
-        i = 0
-
-        while i < len(list1):
-            if (
-                i + 1 < len(list1)
-                and (list1[i], list1[i + 1]) == pair
-            ):
-                new_list.append(new_ids)
-                i += 2
-            else:
-                new_list.append(list1[i])
-                i += 1
-
-        list1 = new_list
-        new_ids += 1
-
-    return list1, merges
-
-
-#print(encoded_list) # get the encoded version
-
-def encode(list1, merges):
-
-    for pair, new_id in merges.items():
-
-        new_list = []
-        i = 0
-
-        while i < len(list1):
-
-            if (
-                i + 1 < len(list1)
-                and (list1[i], list1[i + 1]) == pair
-            ):
-                new_list.append(new_id)
-                i += 2
-            else:
-                new_list.append(list1[i])
-                i += 1
-
-        list1 = new_list
-
-    return list1
-
-encoded_training_list, merges = merging(list_training_dataset, 256, vocab_size)
-
-# Validation ucun elave merge sistemi lazim deyil
-encoded_validation_list = encode(list_validation_dataset, merges)
-
-
-def decode(encoded_version, merges):
-    list1 = list(encoded_version) # encoded versionu list1 e assign edirik
-    reverse_merges = {
-        new_id: pair # 256 -> x1,x2 formatindadir
-        for pair, new_id in merges.items() # onlari buradan gotururuk
-    }
-
-    while any(token in reverse_merges for token in list1): # list1 den her tokeni aldigca reverse_mergesden apaririq
-        new_list = [] # new_list gotururuk sonda istifade edeceyik deye
-
-        # ele tokenler varki onlar merge olunmuyub, onlari adi sekilde, pair olanlarin ise kokunu tapiriq ve bitdi
-        for token in list1:
-            if token in reverse_merges:
-                pair = reverse_merges[token]
-                new_list.extend(pair)
-            else:
-                new_list.append(token)
-
-        list1 = new_list
-
-    return bytes(list1).decode("utf-8") # utf-8 dende arxaya qaytarir
-
-
-training_decoded_version = decode(encoded_training_list, merges)
-validation_decoded_version = decode(encoded_validation_list, merges)
-
-
-# Bu alinan neticeleri save etmek ucundur
-# Amma indi bize lazimdir ki onlari load da ede bilek
-
 
 if os.path.exists('train_ids.pth') and os.path.exists('val_ids.pth') and os.path.exists('merges.pth'):
     train_ids = torch.load('train_ids.pth')
     val_ids = torch.load('val_ids.pth')
     merges = torch.load('merges.pth')
+
 else:
-    torch.save( torch.tensor(training_decoded_version, dtype = torch.long) , 'train_ids.pth')
-    torch.save( torch.tensor(validation_decoded_version, dtype = torch.long) , 'val_ids.pth')
+    training_dataset = training.encode('utf-8')
+    list_training_dataset = list(training_dataset)
+
+
+    validation_dataset = validation.encode('utf-8')
+    list_validation_dataset = list(validation_dataset)
+
+
+    # function of bpe
+    # bpe ile pairleri sayiriq
+    def bpe(list1):
+        pairs = {}
+        for i,j in zip(list1[:-1], list1[1:]):
+            pair = (i,j)
+            if pair in pairs:
+                pairs[pair] += 1
+            else:
+                pairs[pair] = 1
+        return pairs
+
+
+    # burda ise onlari sort edirik
+    pairs = bpe(list_training_dataset)
+    list_merging = pairs
+    sorted_pairs = sorted(
+        pairs.items(),
+        key=lambda item: item[1],
+        reverse=True
+    )
+
+    #print(sorted_pairs) # biz bunun uzerinden gedeceyik, en cox tekrarlanlari goturecek
+    # id-ler 0 dan basladigi ucun bize 1024 e qeder getmeyimiz lazimdir
+    # Mende problem bilirsen nedir merging function ile encode function bir birine icine giribdir
+    # ona gore problem var
+    # biz trainingi edende mecbur oluruq ki digerinide bunun uzerinden etmeye mecbur qaliram
+    # buna gore calisib ayirmaq lazimdir
+    # sorry problem tapildi
+    # bizde merging terefde problem yox imis
+    # o zaten oz isini gorurmus bir novu qaydalari oyrenirmis
+    # digeri ise yeni encode side ise ondan gelen qaydalari ozune apply edirmis
+    # fix! 
+
+    def merging(list1, new_ids, vocab_size):
+        merges = {}
+
+        while new_ids < vocab_size:
+            pairs = bpe(list1)
+
+            if not pairs:
+                break
+
+            sorted_pairs = sorted(
+                pairs.items(),
+                key=lambda item: item[1],
+                reverse=True
+            )
+
+            pair = sorted_pairs[0][0]
+            merges[pair] = new_ids
+
+            new_list = []
+            i = 0
+
+            while i < len(list1):
+                if (
+                    i + 1 < len(list1)
+                    and (list1[i], list1[i + 1]) == pair
+                ):
+                    new_list.append(new_ids)
+                    i += 2
+                else:
+                    new_list.append(list1[i])
+                    i += 1
+
+            list1 = new_list
+            new_ids += 1
+
+        return list1, merges
+
+
+    #print(encoded_list) # get the encoded version
+
+    def encode(list1, merges):
+
+        for pair, new_id in merges.items():
+
+            new_list = []
+            i = 0
+
+            while i < len(list1):
+
+                if (
+                    i + 1 < len(list1)
+                    and (list1[i], list1[i + 1]) == pair
+                ):
+                    new_list.append(new_id)
+                    i += 2
+                else:
+                    new_list.append(list1[i])
+                    i += 1
+
+            list1 = new_list
+
+        return list1
+
+
+    encoded_training_list, merges = merging(list_training_dataset, 256, vocab_size)
+
+    # Validation ucun elave merge sistemi lazim deyil
+    encoded_validation_list = encode(list_validation_dataset, merges)
+
+
+    def decode(encoded_version, merges):
+        list1 = list(encoded_version) # encoded versionu list1 e assign edirik
+        reverse_merges = {
+            new_id: pair # 256 -> x1,x2 formatindadir
+            for pair, new_id in merges.items() # onlari buradan gotururuk
+        }
+
+        while any(token in reverse_merges for token in list1): # list1 den her tokeni aldigca reverse_mergesden apaririq
+            new_list = [] # new_list gotururuk sonda istifade edeceyik deye
+
+            # ele tokenler varki onlar merge olunmuyub, onlari adi sekilde, pair olanlarin ise kokunu tapiriq ve bitdi
+            for token in list1:
+                if token in reverse_merges:
+                    pair = reverse_merges[token]
+                    new_list.extend(pair)
+                else:
+                    new_list.append(token)
+
+            list1 = new_list
+
+        return bytes(list1).decode("utf-8") # utf-8 dende arxaya qaytarir
+
+
+    torch.save( torch.tensor(encoded_training_list, dtype = torch.long) , 'train_ids.pth')
+    torch.save( torch.tensor(encoded_validation_list, dtype = torch.long) , 'val_ids.pth')
     torch.save(merges, 'merges.pth')
+    
+
+# Bu alinan neticeleri save etmek ucundur
+# Amma indi bize lazimdir ki onlari load da ede bilek
 #print(decoded_version)
 
 #endregion
@@ -605,12 +613,19 @@ print(logits)
 # Model axirda duzgun versiyasini oyrenmeye tesviq olunur
 
 
+
+# Convert to Random Window Sampling
+
 def CrossEntropy(tokens):
-    X = tokens[:block_size] # input
-    y = tokens[1:block_size+1] # target
+    # random bir reqem tapmaq ucun istifade olunur
+    # burda biz gotururuk (1024-128) = 896 0 -> 895 arasinda birdene sey sececek
+    
+    i = torch.randint(0, len(tokens) - block_size, (1,)).item()
+    X = tokens[i:i+block_size] # input
+    y = tokens[i+1:i+block_size+1] # target
 
     forward_function_result = forward(X) # biz X uzerinden training edirik 
-    logits = forward_function_result * tokenEmbedding.weight.T # biz logitsler uzerinden apaririq ehtimallari
+    logits = forward_function_result @ tokenEmbedding.weight.T # biz logitsler uzerinden apaririq ehtimallari
     forward_function_result = F.softmax(logits, dim = -1) # row-lar uzerinden getmek
     selected_probs = []
     for i in range(len(y)):
