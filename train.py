@@ -566,6 +566,26 @@ for i in range(n_layer):
 finalLayerGamma = nn.Parameter(torch.ones(n_embd)) # scale etmek ucundur
 finalLayerBeta = nn.Parameter(torch.zeros(n_embd)) #shift etmek ucundur
 
+
+# batch function
+
+def batch(tokens, batch_size, block_size):
+    x,y = [], []
+    
+    indices = torch.randint(0, len(tokens) - block_size, (batch_size,)) # burdan batch size qeder secilecek
+    for i in indices:
+        x.append(tokens[i: i+block_size])
+        y.append(tokens[i+1 : i+1+block_size]) # target inputdan +1 sonra olmalidir
+    x = torch.stack(x)
+    y = torch.stack(y)
+    return x,y
+
+
+
+
+
+
+
 # forward function
 def forward(tokens):
 
@@ -606,6 +626,8 @@ logits = result @ tokenEmbedding.weight.T  # burda result transformerden cixmis 
 print(logits)
 
 
+
+# region Cross Entropy
 # Cross Entropy Loss
 # Biz axirda logitsleri hesablayiriq ve hemin logitslerden artiq softmax tetbiq ederek ehtimallari secirik
 # Softmax tetbiq olanda model bizde sehv sozleride sece biler
@@ -642,3 +664,5 @@ print(crossEntropyLoss)
 
 # eger model training olunmayibsa initialization halinda biz 1 / vocab_size olmasini gozleyirik
 # log ile amma
+
+#endregion
